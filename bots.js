@@ -4,13 +4,17 @@ const { chromium } = require('playwright');
 const PIN = (process.argv[2] || '').trim();
 const BASE = (process.argv[3] || 'Bot').trim() || 'Bot';
 const COUNT = Math.min(40, Math.max(1, parseInt(process.argv[4] || '12', 10) || 12));
-const ANSWER = (process.argv[5] || '') !== 'noanswer';
+const RAW_MODE = (process.argv[5] || 'random').toLowerCase();
+
+let MODE = ['smart', 'mute', 'noanswer'].includes(RAW_MODE) ? RAW_MODE : 'random';
+if (MODE === 'noanswer') MODE = 'mute';
 
 if (!/^\d{4,9}$/.test(PIN)) { console.error('PIN invalide'); process.exit(1); }
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const rand = (a, b) => Math.round(a + Math.random() * (b - a));
+const norm = s => String(s).toLowerCase().replace(/[’]/g, "'").replace(/\s+/g, ' ').trim();
 
 const SEL = {
   pin:  ['input[data-functional-selector="game-id-input"]', 'input[name="gameId"]'],
@@ -19,6 +23,23 @@ const SEL = {
   ans:  'button[data-functional-selector^="answer-"]',
   q:    ['[data-functional-selector="question-title"]', 'h1'],
 };
+
+const ANSWERS = new Map();
+
+async function loadAnswers(pin) {
+  const res = await fetch(`https://kahoot.it/rest/challenges/${pin}`, {
+    headers: { 'user-agent': UA, accept: 'application/json' },
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const raw = (await res.text()).replace(/^\)\]\}'\s*/, '');
+  const data = JSON.parse(raw);
+  const qs = data?.challenge?.questions || data?.questions || [];
+  for (const q of qs) {
+    const correct = (q.choices || []).find(c => c.correct);
+    if (q.question && correct?.answer) ANSWERS.set(norm(q.question), norm(correct.answer));
+  }
+  return ANSWERS.size;
+}
 
 async function waitAny(page, list, timeout = 25000) {
   const t0 = Date.now();
@@ -38,11 +59,24 @@ async function answerLoop(page) {
       const txt = qEl ? (await qEl.innerText().catch(() => '')).trim() : '';
       const sig = txt || 't' + Math.floor(Date.now() / 6000);
       const btns = await page.$$(SEL.ans);
-      if (btns.length && sig !== done) {
-        done = sig;
-        await sleep(rand(250, 2500));
-        await btns[Math.floor(Math.random() * btns.length)].click({ timeout: 3000 }).catch(() => {});
+      if (!btns.length || sig === done) continue;
+      done = sig;
+
+      await sleep(rand(250, 2500));
+
+      let idx = -1;
+      if (MODE === 'smart') {
+        const want = ANSWERS.get(norm(txt));
+        if (want) {
+          const labels = await Promise.all(btns.map(b => b.innerText().catch(() => '')));
+          idx = labels.findIndex(l => {
+            const n = norm(l);
+            return n === want || (want.length > 3 && (n.includes(want) || want.includes(n)));
+          });
+        }
       }
+      if (idx < 0) idx = Math.floor(Math.random() * btns.length);
+      await btns[idx].click({ timeout: 3000 }).catch(() => {});
     } catch {}
   }
 }
@@ -70,7 +104,7 @@ async function joinBot(browser, i) {
       await sleep(800);
       ok++;
       console.log(`[+] ${nick} — ${ok} en jeu`);
-      if (ANSWER) answerLoop(page);
+      if (MODE !== 'mute') answerLoop(page);
       return;
     } catch (e) {
       console.log(`[x] ${nick} essai ${essai} : ${e.message}`);
@@ -81,7 +115,19 @@ async function joinBot(browser, i) {
 }
 
 (async () => {
-  console.log(`PIN ${PIN} — ${COUNT} bots "${BASE}1..${COUNT}" — réponses ${ANSWER ? 'aléatoires' : 'off'}`);
+  console.log(`PIN ${PIN} — ${COUNT} bots "${BASE}1..${COUNT}" — mode ${MODE}`);
+
+  if (MODE === 'smart') {
+    try {
+      const n = await loadAnswers(PIN);
+      if (n) console.log(`[i] ${n} bonnes réponses chargées`);
+      else { console.log('[i] quiz sans réponses exposées → repli sur le hasard'); MODE = 'random'; }
+    } catch (e) {
+      console.log(`[i] chargement du quiz impossible (${e.message}) → repli sur le hasard`);
+      MODE = 'random';
+    }
+  }
+
   const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   for (let i = 1; i <= COUNT; i++) { joinBot(browser, i); await sleep(rand(400, 900)); }
   setInterval(() => console.log(`… ${ok} bots en jeu`), 30000);
