@@ -1,0 +1,18 @@
+name: kahoot-bots
+on:
+  workflow_dispatch:
+    inputs:
+      pin:   { description: "Code PIN", required: true }
+      base:  { description: "Nom de base", default: "Bot" }
+      count: { description: "Nombre de bots", default: "20" }
+      mins:  { description: "Durée (minutes)", default: "40" }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - run: npm i kahoot.js-updated
+      - run: timeout ${{ inputs.mins }}m node api-bots.js "${{ inputs.pin }}" "${{ inputs.base }}" "${{ inputs.count }}" || true
