@@ -11,6 +11,14 @@ on:
       count:
         description: "Nombre de bots (max 40)"
         default: "12"
+      mode:
+        description: "Comportement"
+        type: choice
+        options:
+          - random
+          - smart
+          - mute
+        default: random
       mins:
         description: "Durée (minutes)"
         default: "40"
@@ -29,4 +37,4 @@ jobs:
           npm i playwright
           npx playwright install --with-deps chromium
       - name: Lancer les bots
-        run: timeout ${{ inputs.mins }}m node bots.js "${{ inputs.pin }}" "${{ inputs.base }}" "${{ inputs.count }}" || true
+        run: timeout ${{ inputs.mins }}m node bots.js "${{ inputs.pin }}" "${{ inputs.base }}" "${{ inputs.count }}" "${{ inputs.mode }}" || true
