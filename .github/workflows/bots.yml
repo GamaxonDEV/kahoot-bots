@@ -2,10 +2,18 @@ name: kahoot-bots
 on:
   workflow_dispatch:
     inputs:
-      pin:   { description: "Code PIN", required: true }
-      base:  { description: "Nom de base", default: "Bot" }
-      count: { description: "Nombre de bots", default: "20" }
-      mins:  { description: "Durée (minutes)", default: "40" }
+      pin:
+        description: "Code PIN"
+        required: true
+      base:
+        description: "Nom de base"
+        default: "Bot"
+      count:
+        description: "Nombre de bots (max 40)"
+        default: "12"
+      mins:
+        description: "Durée (minutes)"
+        default: "40"
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -13,6 +21,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: "20" }
-      - run: npm i kahoot.js-updated
-      - run: timeout ${{ inputs.mins }}m node api-bots.js "${{ inputs.pin }}" "${{ inputs.base }}" "${{ inputs.count }}" || true
+        with:
+          node-version: "20"
+      - name: Installer Playwright
+        run: |
+          npm init -y > /dev/null
+          npm i playwright
+          npx playwright install --with-deps chromium
+      - name: Lancer les bots
+        run: timeout ${{ inputs.mins }}m node bots.js "${{ inputs.pin }}" "${{ inputs.base }}" "${{ inputs.count }}" || true
